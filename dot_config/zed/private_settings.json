@@ -1,5 +1,5 @@
 // Zed settings (managed by chezmoi: edit dot_config/zed/private_settings.json in the dotfiles repo).
-// Tokyo Night theme, JetBrains Mono (same font as Rex).
+// Tokyo Night theme, JetBrains Mono.
 {
   "auto_install_extensions": {
     "tokyo-night": true
