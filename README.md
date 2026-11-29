@@ -57,6 +57,7 @@ git switch master && git merge --ff-only <分支> && git push origin master
 | `run_onchange_after_20-macos.sh` | 系统设置：Dock、Finder、轻点点按、大写锁定键改 Control |
 | `run_onchange_after_25-1password-ssh.sh` | 让 1Password SSH agent 提供 `gavin` 库里的密钥 |
 | `run_onchange_after_30-mise.sh.tmpl` | 装 node、python、terraform |
+| `run_onchange_after_35-helix-mono.sh` | 装 Helix Mono 字体（无 Homebrew cask，下载固定版本并校验哈希），设为 Rex 的终端字体；Rex 重启后生效 |
 | `dot_claude/CLAUDE.md`、`dot_codex/AGENTS.md` | Claude Code 和 Codex 的全局入口，只指向记忆仓库里的规则 |
 | `claude-settings.json` + `dot_claude/modify_settings.json.tmpl` | Claude Code 的共用设置，合并进 `~/.claude/settings.json`；没列在里面的键（`autoMode` 和 Claude 自己加的）留在本机 |
 | `codex-config.toml` + `dot_codex/modify_private_config.toml.tmpl` | Codex 的共用设置，合并进 `~/.codex/config.toml`（权限 600）；Codex 应用自己写的键留在本机。MCP 密钥只在缺失时从 1Password 读（新 Mac） |
