@@ -10,3 +10,9 @@ if [[ -n ${_dotfiles_saved_path:-} ]]; then
   path=(${(s.:.)_dotfiles_saved_path} $path)
   (( $+functions[_dotfiles_path] )) && _dotfiles_path
 fi
+
+# Load SSH keys whose passphrase is in the Keychain, so git commit signing
+# works before the first ssh. Quiet and skipped if the agent already has keys.
+if [[ -x /usr/bin/ssh-add ]] && ! /usr/bin/ssh-add -l >/dev/null 2>&1; then
+  /usr/bin/ssh-add --apple-load-keychain -q 2>/dev/null
+fi

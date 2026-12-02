@@ -32,7 +32,7 @@ sh -c "$(curl -fsLS get.chezmoi.io)" -- -b ~/.local/bin init --apply --use-built
 
 ## 合并 PR（签名）
 
-这个仓库的提交用 1Password 里的 SSH 密钥签名（库 `gavin`，每次签名都要按 Touch ID）。GitHub 网页上的合并按钮会生成新的提交，这些提交没有 Gavin 的签名，每天的同步就不会应用。所以审查通过后，要在本地快进合并：
+这个仓库的提交用本机 SSH 密钥 `~/.ssh/id_ed25519` 签名（私钥加密，密码在钥匙串里，不弹窗）。GitHub 网页上的合并按钮会生成新的提交，这些提交没有 Gavin 的签名，每天的同步就不会应用。所以审查通过后，要在本地快进合并：
 
 ```sh
 git switch master && git merge --ff-only <分支> && git push origin master
@@ -45,7 +45,7 @@ git switch master && git merge --ff-only <分支> && git push origin master
 | 文件 | 作用 |
 |---|---|
 | `dot_zshenv` | 环境变量和 PATH。所有 zsh 都会读，包括 agent 用的 `zsh -c`、`zsh -lc`；agent 模式下关掉翻页和颜色，编辑器改成直接失败（`AGENT_SHELL=0` 可关闭 agent 模式） |
-| `dot_zprofile` | 登录 shell 里重新设置 PATH，恢复被 `/etc/zprofile` 打乱的顺序 |
+| `dot_zprofile` | 登录 shell 里重新设置 PATH，恢复被 `/etc/zprofile` 打乱的顺序；把钥匙串里有密码的 SSH 密钥加载进 ssh-agent（提交签名要用） |
 | `dot_zshrc` | 只给人用的交互设置：提示符、补全、别名 |
 | `dot_gitconfig`、`dot_digrc`、`dot_mise.toml` | 写到 `~/` 下的其他配置文件 |
 | `run_onchange_after_15-remove-prezto.sh` | 删掉 Prezto 留下的 `~/.zlogin` 链接（只在它指向 `~/.zprezto` 时才删） |
@@ -55,7 +55,6 @@ git switch master && git merge --ff-only <分支> && git push origin master
 | `run_onchange_after_05-remove-secrets-zsh.sh` | 删掉以前从 1Password 生成的 `~/.secrets.zsh`（它把密钥放进了每个 shell 的环境变量） |
 | `run_onchange_after_10-brew-bundle.sh.tmpl` | Brewfile 改动后装软件 |
 | `run_onchange_after_20-macos.sh` | 系统设置：Dock、Finder、轻点点按、大写锁定键改 Control |
-| `run_onchange_after_25-1password-ssh.sh` | 让 1Password SSH agent 提供 `gavin` 库里的密钥 |
 | `run_onchange_after_30-mise.sh.tmpl` | 装 node、python、terraform |
 | `run_onchange_after_35-helix-mono.sh` | 装 Helix Mono 字体（无 Homebrew cask，下载固定版本并校验哈希，每次都装全 12 个文件），设为 Rex 的终端字体；Rex 重启后生效 |
 | `dot_claude/CLAUDE.md`、`dot_codex/AGENTS.md` | Claude Code 和 Codex 的全局入口，只指向记忆仓库里的规则 |
@@ -110,5 +109,6 @@ git switch master && git merge --ff-only <分支> && git push origin master
 - `~/.zshrc.local`：只给交互终端用的本机设置。
 - `~/.claude/settings.json` 的 `autoMode`：写了内部仓库和生产环境的说明，只留在本机。
 - `~/.codex/config.toml` 里的 MCP 密钥：在 1Password（库 `gavin`，条目「dotfiles/.secrets.zsh」）。
-- `~/.ssh/config`：主机清单。SSH 密钥在 1Password（库 `gavin`）里，经由 1Password 的 SSH agent 使用。
-- GitHub 的拉取和推送：`~/.gitconfig` 把 `git@github.com:` 地址自动改成 HTTPS，用 `gh` 的令牌（在钥匙串里），不经过 1Password。1Password 只用于连远程 Mac 和本仓库的提交签名。令牌要有 `workflow` 权限，否则推送改了 `.github/workflows` 的提交会被拒；新 Mac 登录后跑 `gh auth refresh -h github.com -s workflow`，用 `gh auth status` 确认。
+- `~/.ssh/config`：主机清单，`Host *` 里写 `IdentityFile ~/.ssh/id_ed25519`、`UseKeychain yes`、`AddKeysToAgent yes`。
+- SSH 密钥 `~/.ssh/id_ed25519`：只在本机，私钥加密，密码只存在 macOS 钥匙串里，登录远程 Mac 和本仓库签名都用它，不经过 1Password。新 Mac 上：`ssh-keygen -t ed25519 -a 100` 设随机密码，`ssh-add --apple-use-keychain ~/.ssh/id_ed25519` 存进钥匙串；公钥加到各远程 Mac 的 `authorized_keys`、GitHub 的签名密钥（`gh ssh-key add --type signing`）和 `dot_git_allowed_signers`（旧公钥保留，历史提交还要验证）。
+- GitHub 的拉取和推送：`~/.gitconfig` 把 `git@github.com:` 地址自动改成 HTTPS，用 `gh` 的令牌（在钥匙串里），不经过 1Password。令牌要有 `workflow` 权限，否则推送改了 `.github/workflows` 的提交会被拒；新 Mac 登录后跑 `gh auth refresh -h github.com -s workflow`，用 `gh auth status` 确认。
