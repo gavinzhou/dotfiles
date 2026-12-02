@@ -2,7 +2,7 @@
 [user]
 	name = gavinzhou
 	email = gavin.zhou@gmail.com
-	signingkey = ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAID4wkfKbwMY9w7WVYfW7184Loc+ERlaO3iELUdDQ2gE8
+	signingkey = ~/.ssh/id_ed25519.pub
 
 # Signing uses the local key ~/.ssh/id_ed25519 through the macOS ssh-agent
 # (passphrase in the Keychain, no prompt). ~/.zprofile loads it into the agent.

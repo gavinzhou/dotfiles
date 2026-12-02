@@ -110,5 +110,5 @@ git switch master && git merge --ff-only <分支> && git push origin master
 - `~/.claude/settings.json` 的 `autoMode`：写了内部仓库和生产环境的说明，只留在本机。
 - `~/.codex/config.toml` 里的 MCP 密钥：在 1Password（库 `gavin`，条目「dotfiles/.secrets.zsh」）。
 - `~/.ssh/config`：主机清单，`Host *` 里写 `IdentityFile ~/.ssh/id_ed25519`、`UseKeychain yes`、`AddKeysToAgent yes`。
-- SSH 密钥 `~/.ssh/id_ed25519`：只在本机，私钥加密，密码只存在 macOS 钥匙串里，登录远程 Mac 和本仓库签名都用它，不经过 1Password。新 Mac 上：`ssh-keygen -t ed25519 -a 100` 设随机密码，`ssh-add --apple-use-keychain ~/.ssh/id_ed25519` 存进钥匙串；公钥加到各远程 Mac 的 `authorized_keys`、GitHub 的签名密钥（`gh ssh-key add --type signing`）和 `dot_git_allowed_signers`（旧公钥保留，历史提交还要验证）。
+- SSH 密钥 `~/.ssh/id_ed25519`：只在本机，私钥加密，密码只存在 macOS 钥匙串里，登录远程 Mac 和本仓库签名都用它，不经过 1Password。新 Mac 上：`ssh-keygen -t ed25519 -a 100` 设随机密码，`ssh-add --apple-use-keychain ~/.ssh/id_ed25519` 存进钥匙串；公钥加到各远程 Mac 的 `authorized_keys`、GitHub 的签名密钥（`gh ssh-key add --type signing`）和 `dot_git_allowed_signers`（旧公钥保留，历史提交还要验证）。`dot_git_allowed_signers` 的这次改动要用已经登记的密钥签名，其他 Mac 先同步到它，之后才能用新密钥签名，否则那些 Mac 的同步会因为不认识新密钥而停下。
 - GitHub 的拉取和推送：`~/.gitconfig` 把 `git@github.com:` 地址自动改成 HTTPS，用 `gh` 的令牌（在钥匙串里），不经过 1Password。令牌要有 `workflow` 权限，否则推送改了 `.github/workflows` 的提交会被拒；新 Mac 登录后跑 `gh auth refresh -h github.com -s workflow`，用 `gh auth status` 确认。

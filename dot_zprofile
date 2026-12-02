@@ -12,7 +12,8 @@ if [[ -n ${_dotfiles_saved_path:-} ]]; then
 fi
 
 # Load SSH keys whose passphrase is in the Keychain, so git commit signing
-# works before the first ssh. Quiet and skipped if the agent already has keys.
-if [[ -x /usr/bin/ssh-add ]] && ! /usr/bin/ssh-add -l >/dev/null 2>&1; then
-  /usr/bin/ssh-add --apple-load-keychain -q 2>/dev/null
+# works before the first ssh. Skipped if the signing key is already loaded.
+if [[ -x /usr/bin/ssh-add && -r ~/.ssh/id_ed25519.pub ]] &&
+   ! /usr/bin/ssh-add -L 2>/dev/null | grep -qF "$(cut -d' ' -f2 ~/.ssh/id_ed25519.pub)"; then
+  /usr/bin/ssh-add --apple-load-keychain -q </dev/null >/dev/null 2>&1
 fi

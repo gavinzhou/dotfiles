@@ -99,7 +99,6 @@ alias vault="cd \"$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/Ga
 
 # gpg / ssh
 export GPG_TTY=$(tty)
-ssh-add -q 2>/dev/null
 
 # Interactive-only local settings (not in this public repo)
 [[ -r ~/.zshrc.local ]] && source ~/.zshrc.local
