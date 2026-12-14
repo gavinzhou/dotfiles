@@ -22,6 +22,9 @@ merged=$(jq -n --slurpfile cs <(printf '%s' "$cur_json") --slurpfile bs "$base" 
   if ($cs | length) != 1 or ($bs | length) != 1
     or ($cs[0] | type) != "object" or ($bs[0] | type) != "object"
   then error("settings.json and claude-settings.json must each be one JSON object") end
+  | if ($bs[0] | has("hooks")) and (($bs[0].hooks | type) != "object"
+      or any($bs[0].hooks[]; type != "array"))
+  then error("claude-settings.json: hooks must map each event to an array") end
   | def add_missing($local; $shared):
       reduce (($local // []) + ($shared // []))[] as $x
         ([]; if any(.[]; . == $x) then . else . + [$x] end);

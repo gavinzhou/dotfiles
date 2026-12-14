@@ -127,7 +127,18 @@ EOF
     check "send hook: asks in $mode mode" \
       '[[ $(jq -r ".hookSpecificOutput | [.hookEventName, .permissionDecision] | join(\" \")" "$work/hook.$mode") == "PreToolUse ask" ]]'
   done
+  check "send hook: a failing or timed-out hook blocks the call" \
+    '[[ $(jq -r ".hooks.PreToolUse[] | select(.matcher | contains(\"Pabbit-Support\")) | .hooks[0].onFailure" claude-settings.json) == block ]]'
   check "send hook: gives a reason" '[[ -n $(jq -r .hookSpecificOutput.permissionDecisionReason "$work/hook.default") ]]'
+
+  # Claude: shared hooks that are not event -> array stop the apply, so a broken
+  # baseline can't wipe local hooks.
+  for bad in 'null' 'false' '{"PreToolUse": null}' '{"PreToolUse": {}}'; do
+    jq --argjson h "$bad" '.hooks = $h' claude-settings.json > "$work/bad-base.json"
+    bad_claude=$(sed "s|$src/claude-settings.json|$work/bad-base.json|" <<< "$claude")
+    check "claude: shared hooks $bad fail" \
+      '! run "$bad_claude" "$work/c5" >/dev/null 2> "$work/bad.err" && grep -q "hooks must map" "$work/bad.err"'
+  done
 
   # Claude: a settings file holding two JSON documents stops the apply.
   printf '{}\n{}\n' > "$work/c4"
