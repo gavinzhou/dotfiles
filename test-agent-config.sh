@@ -109,8 +109,21 @@ EOF
   run "$claude" "$work/c6.out" > "$work/c6.again"
   check "claude: merged hooks pass through the next time" 'cmp -s "$work/c6.out" "$work/c6.again"'
 
-  # Pabbit-Support send hook: only approve_draft and set_status match, and the
-  # hook asks every time, whatever the permission mode (in bypass mode too).
+  # Claude: a local hook entry with a shared matcher (the old shared "ask" hook
+  # from #23) is replaced, not kept beside the new one; other local hooks stay.
+  jq '.hooks.PreToolUse = [{matcher: "Bash", hooks: [{type: "command", command: "x"}]},
+        (.hooks.PreToolUse[] | .hooks[0].command = "old ask hook")]
+      | .hooks.SessionStart = [{hooks: [{type: "command", command: "rex"}]}]' \
+    claude-settings.json > "$work/c7"
+  run "$claude" "$work/c7" > "$work/c7.out"
+  check "claude: old shared hook replaced, not duplicated" \
+    '[[ $(jq -c .hooks.PreToolUse "$work/c7.out") == "$(jq -c "[{matcher: \"Bash\", hooks: [{type: \"command\", command: \"x\"}]}] + .hooks.PreToolUse" claude-settings.json)" ]]'
+  check "claude: no old hook left" '! grep -q "old ask hook" "$work/c7.out"'
+  check "claude: SessionStart kept beside replaced hook" '[[ $(jq -r ".hooks.SessionStart[0].hooks[0].command" "$work/c7.out") == rex ]]'
+
+  # Pabbit-Support send hook: only approve_draft and set_status match. Bypass
+  # mode is denied; other modes get no decision (the normal permission flow and
+  # auto mode's checks decide); unreadable input is denied.
   matcher=$(jq -r '.hooks.PreToolUse[] | select(.matcher | contains("Pabbit-Support")) | .matcher' claude-settings.json)
   hook=$(jq -r '.hooks.PreToolUse[] | select(.matcher | contains("Pabbit-Support")) | .hooks[0].command' claude-settings.json)
   for t in approve_draft set_status; do
@@ -121,15 +134,28 @@ EOF
     mcp__claude_ai_Pabbit-Support__list_tickets Bash; do
     check "send hook: skips $t" '! grep -Eq "$matcher" <<< "$t"'
   done
-  for mode in default auto acceptEdits bypassPermissions; do
-    printf '{"tool_name":"mcp__claude_ai_Pabbit-Support__approve_draft","permission_mode":"%s","tool_input":{"body":"x"}}' "$mode" |
-      /bin/sh -c "$hook" > "$work/hook.$mode"
-    check "send hook: asks in $mode mode" \
-      '[[ $(jq -r ".hookSpecificOutput | [.hookEventName, .permissionDecision] | join(\" \")" "$work/hook.$mode") == "PreToolUse ask" ]]'
+  # decision <stdin text>: the hook's permissionDecision, or "none" for no output.
+  decision() {
+    local out
+    out=$(printf '%s' "$1" | /bin/sh -c "$hook") || return 1
+    if [[ -z $out ]]; then echo none; else jq -r '.hookSpecificOutput | "\(.hookEventName) \(.permissionDecision)"' <<< "$out"; fi
+  }
+  input() { printf '{"tool_name":"mcp__claude_ai_Pabbit-Support__approve_draft","permission_mode":"%s","tool_input":{"body":"x"}}' "$1"; }
+  check "send hook: denies in bypassPermissions mode" '[[ $(decision "$(input bypassPermissions)") == "PreToolUse deny" ]]'
+  check "send hook: bypass reason says to switch to auto" \
+    'input bypassPermissions | /bin/sh -c "$hook" | jq -e ".hookSpecificOutput.permissionDecisionReason | contains(\"auto\")" >/dev/null'
+  for mode in auto default acceptEdits plan dontAsk; do
+    check "send hook: no decision in $mode mode" '[[ $(decision "$(input $mode)") == none ]]'
   done
+  for bad in '' 'not json' '{"tool_name":"x"}' '{"permission_mode":null}' '[]' '5' \
+    '{"permission_mode":"auto"}{"permission_mode":"auto"}'; do
+    check "send hook: denies input $bad" '[[ $(decision "$bad") == "PreToolUse deny" ]]'
+  done
+  # Without jq the hook still answers deny.
+  check "send hook: denies when jq is missing" \
+    '[[ $(input auto | PATH=/nonexistent /bin/sh -c "$hook" | /usr/bin/python3 -c "import json,sys; print(json.load(sys.stdin)[\"hookSpecificOutput\"][\"permissionDecision\"])") == deny ]]'
   check "send hook: a failing or timed-out hook blocks the call" \
     '[[ $(jq -r ".hooks.PreToolUse[] | select(.matcher | contains(\"Pabbit-Support\")) | .hooks[0].onFailure" claude-settings.json) == block ]]'
-  check "send hook: gives a reason" '[[ -n $(jq -r .hookSpecificOutput.permissionDecisionReason "$work/hook.default") ]]'
 
   # Claude: shared hooks that are not event -> array stop the apply, so a broken
   # baseline can't wipe local hooks.

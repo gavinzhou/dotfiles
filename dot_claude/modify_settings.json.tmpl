@@ -2,7 +2,8 @@
 # Merges claude-settings.json (shared, public) into ~/.claude/settings.json.
 # Keys not in it stay local: autoMode (names internal repos) and whatever
 # Claude Code adds. permissions.allow, and each hooks event (such as PreToolUse),
-# keep local entries and add missing ones.
+# keep local entries and add missing ones. A local hook entry with the same
+# matcher as a shared one is the older shared version and is replaced.
 # When the merge changes nothing the file passes through byte for byte, so
 # chezmoi (and dotfiles-sync) see no local edit.
 set -euo pipefail
@@ -33,7 +34,9 @@ merged=$(jq -n --slurpfile cs <(printf '%s' "$cur_json") --slurpfile bs "$base" 
   | .permissions.allow = add_missing($c.permissions.allow; $b.permissions.allow)
   | if $b.hooks then
       .hooks = reduce ($b.hooks | keys[]) as $k
-        ($c.hooks // {}; .[$k] = add_missing(.[$k]; $b.hooks[$k]))
+        ($c.hooks // {};
+          ([$b.hooks[$k][].matcher? | strings]) as $m
+          | .[$k] = add_missing([.[$k][]? | select((.matcher? | IN($m[])) | not)]; $b.hooks[$k]))
     else . end
 ')
 
