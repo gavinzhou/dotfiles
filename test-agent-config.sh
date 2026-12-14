@@ -151,6 +151,10 @@ EOF
     '{"permission_mode":"auto"}{"permission_mode":"auto"}'; do
     check "send hook: denies input $bad" '[[ $(decision "$bad") == "PreToolUse deny" ]]'
   done
+  # A jq that prints and then fails gives one deny only.
+  mkdir "$work/badjq"; printf '#!/bin/sh\necho "{\\"partial\\":1}"\nexit 2\n' > "$work/badjq/jq"; chmod +x "$work/badjq/jq"
+  check "send hook: a failing jq gives exactly one deny" \
+    '[[ $(input auto | PATH="$work/badjq:$PATH" /bin/sh -c "$hook" | jq -cs "map(.hookSpecificOutput.permissionDecision)") == "[\"deny\"]" ]]'
   # Without jq the hook still answers deny.
   check "send hook: denies when jq is missing" \
     '[[ $(input auto | PATH=/nonexistent /bin/sh -c "$hook" | /usr/bin/python3 -c "import json,sys; print(json.load(sys.stdin)[\"hookSpecificOutput\"][\"permissionDecision\"])") == deny ]]'
