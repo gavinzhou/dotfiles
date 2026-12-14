@@ -58,7 +58,7 @@ git switch master && git merge --ff-only <分支> && git push origin master
 | `run_onchange_after_30-mise.sh.tmpl` | 装 node、python、terraform |
 | `run_onchange_after_35-helix-mono.sh` | 装 Helix Mono 字体（无 Homebrew cask，下载固定版本并校验哈希，每次都装全 12 个文件），设为 Rex 的终端字体；Rex 重启后生效 |
 | `dot_claude/CLAUDE.md`、`dot_codex/AGENTS.md` | Claude Code 和 Codex 的全局入口，只指向记忆仓库里的规则 |
-| `claude-settings.json` + `dot_claude/modify_settings.json.tmpl` | Claude Code 的共用设置，合并进 `~/.claude/settings.json`；没列在里面的键（`autoMode` 和 Claude 自己加的）留在本机 |
+| `claude-settings.json` + `dot_claude/modify_settings.json.tmpl` | Claude Code 的共用设置，合并进 `~/.claude/settings.json`；没列在里面的键（`autoMode` 和 Claude 自己加的）留在本机，`permissions.allow` 和 `hooks` 里本机已有的条目也保留。里面的 PreToolUse 钩子让 Pabbit-Support 的发送（`approve_draft`）和改状态（`set_status`）每次都弹确认框，跳过权限确认模式下也弹；`claude -p` 这类不能弹框的会话里直接拒绝 |
 | `codex-config.toml` + `dot_codex/modify_private_config.toml.tmpl` | Codex 的共用设置，合并进 `~/.codex/config.toml`（权限 600）；Codex 应用自己写的键留在本机。MCP 密钥只在缺失时从 1Password 读（新 Mac） |
 | `dot_agents/dot_skill-lock.json` | `npx skills` 装过的技能清单 |
 | `test-agent-config.sh` | 上面两个合并脚本的测试（CI 里跑） |

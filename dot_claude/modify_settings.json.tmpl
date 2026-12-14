@@ -1,7 +1,8 @@
 #!/bin/bash
 # Merges claude-settings.json (shared, public) into ~/.claude/settings.json.
 # Keys not in it stay local: autoMode (names internal repos) and whatever
-# Claude Code adds. permissions.allow keeps local entries and adds missing ones.
+# Claude Code adds. permissions.allow, and each hooks event (such as PreToolUse),
+# keep local entries and add missing ones.
 # When the merge changes nothing the file passes through byte for byte, so
 # chezmoi (and dotfiles-sync) see no local edit.
 set -euo pipefail
@@ -21,11 +22,16 @@ merged=$(jq -n --slurpfile cs <(printf '%s' "$cur_json") --slurpfile bs "$base" 
   if ($cs | length) != 1 or ($bs | length) != 1
     or ($cs[0] | type) != "object" or ($bs[0] | type) != "object"
   then error("settings.json and claude-settings.json must each be one JSON object") end
-  | $cs[0] as $c | $bs[0] as $b
+  | def add_missing($local; $shared):
+      reduce (($local // []) + ($shared // []))[] as $x
+        ([]; if any(.[]; . == $x) then . else . + [$x] end);
+  $cs[0] as $c | $bs[0] as $b
   | ($c * $b)
-  | .permissions.allow = (
-      reduce (($c.permissions.allow // []) + ($b.permissions.allow // []))[] as $x
-        ([]; if any(.[]; . == $x) then . else . + [$x] end))
+  | .permissions.allow = add_missing($c.permissions.allow; $b.permissions.allow)
+  | if $b.hooks then
+      .hooks = reduce ($b.hooks | keys[]) as $k
+        ($c.hooks // {}; .[$k] = add_missing(.[$k]; $b.hooks[$k]))
+    else . end
 ')
 
 if [[ $cur == *[![:space:]]* ]] && [[ $(printf '%s' "$merged" | jq -S .) == "$(printf '%s' "$cur" | jq -S .)" ]]; then

@@ -92,6 +92,43 @@ EOF
   printf '# nothing yet\n' > "$work/x6"
   check "codex: comment-only file works" 'run "$codex" "$work/x6" 2>/dev/null | yq -p toml -e .model >/dev/null'
 
+  # Claude: local hooks stay; the shared PreToolUse hook is added beside them,
+  # also when the event already has a local entry.
+  jq '.hooks = {SessionStart: [{hooks: [{type: "command", command: "rex"}]}],
+                PreToolUse: [{matcher: "Bash", hooks: [{type: "command", command: "x"}]}]}' \
+    claude-settings.json > "$work/c5"
+  run "$claude" "$work/c5" > "$work/c5.out"
+  check "claude: local SessionStart hook kept" '[[ $(jq -r ".hooks.SessionStart[0].hooks[0].command" "$work/c5.out") == rex ]]'
+  check "claude: local PreToolUse kept first, shared added" \
+    '[[ $(jq -c "[.hooks.PreToolUse[].matcher]" "$work/c5.out") == "$(jq -c "[\"Bash\"] + [.hooks.PreToolUse[].matcher]" claude-settings.json)" ]]'
+  jq 'del(.hooks.PreToolUse) | .hooks.SessionStart = [{hooks: [{type: "command", command: "rex"}]}]' \
+    claude-settings.json > "$work/c6"
+  run "$claude" "$work/c6" > "$work/c6.out"
+  check "claude: missing PreToolUse hook is added" \
+    '[[ $(jq -c .hooks.PreToolUse "$work/c6.out") == "$(jq -c .hooks.PreToolUse claude-settings.json)" ]]'
+  run "$claude" "$work/c6.out" > "$work/c6.again"
+  check "claude: merged hooks pass through the next time" 'cmp -s "$work/c6.out" "$work/c6.again"'
+
+  # Pabbit-Support send hook: only approve_draft and set_status match, and the
+  # hook asks every time, whatever the permission mode (in bypass mode too).
+  matcher=$(jq -r '.hooks.PreToolUse[] | select(.matcher | contains("Pabbit-Support")) | .matcher' claude-settings.json)
+  hook=$(jq -r '.hooks.PreToolUse[] | select(.matcher | contains("Pabbit-Support")) | .hooks[0].command' claude-settings.json)
+  for t in approve_draft set_status; do
+    check "send hook: matches $t" 'grep -Eq "$matcher" <<< "mcp__claude_ai_Pabbit-Support__$t"'
+  done
+  for t in mcp__claude_ai_Pabbit-Support__get_ticket mcp__claude_ai_Pabbit-Support__draft_reply \
+    mcp__claude_ai_Pabbit-Support__approve_draft_v2 xmcp__claude_ai_Pabbit-Support__set_status \
+    mcp__claude_ai_Pabbit-Support__list_tickets Bash; do
+    check "send hook: skips $t" '! grep -Eq "$matcher" <<< "$t"'
+  done
+  for mode in default auto acceptEdits bypassPermissions; do
+    printf '{"tool_name":"mcp__claude_ai_Pabbit-Support__approve_draft","permission_mode":"%s","tool_input":{"body":"x"}}' "$mode" |
+      /bin/sh -c "$hook" > "$work/hook.$mode"
+    check "send hook: asks in $mode mode" \
+      '[[ $(jq -r ".hookSpecificOutput | [.hookEventName, .permissionDecision] | join(\" \")" "$work/hook.$mode") == "PreToolUse ask" ]]'
+  done
+  check "send hook: gives a reason" '[[ -n $(jq -r .hookSpecificOutput.permissionDecisionReason "$work/hook.default") ]]'
+
   # Claude: a settings file holding two JSON documents stops the apply.
   printf '{}\n{}\n' > "$work/c4"
   check "claude: two JSON documents fail" '! run "$claude" "$work/c4" >/dev/null 2>&1'
