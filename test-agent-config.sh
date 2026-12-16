@@ -92,74 +92,44 @@ EOF
   printf '# nothing yet\n' > "$work/x6"
   check "codex: comment-only file works" 'run "$codex" "$work/x6" 2>/dev/null | yq -p toml -e .model >/dev/null'
 
-  # Claude: local hooks stay; the shared PreToolUse hook is added beside them,
-  # also when the event already has a local entry.
-  jq '.hooks = {SessionStart: [{hooks: [{type: "command", command: "rex"}]}],
-                PreToolUse: [{matcher: "Bash", hooks: [{type: "command", command: "x"}]}]}' \
+  # Claude: local hooks stay and shared ones are added beside them. The baseline
+  # has no hooks now, so these runs use one that has.
+  jq '.hooks = {PreToolUse: [{matcher: "Edit", hooks: [{type: "command", command: "shared"}]}]}' \
+    claude-settings.json > "$work/hook-base.json"
+  hook_claude=$(sed "s|$src/claude-settings.json|$work/hook-base.json|" <<< "$claude")
+  rex='[{"hooks": [{"type": "command", "command": "rex"}]}]'
+  bash_hook='[{"matcher": "Bash", "hooks": [{"type": "command", "command": "x"}]}]'
+  jq --argjson rex "$rex" --argjson bash "$bash_hook" '.hooks = {SessionStart: $rex, PreToolUse: $bash}' \
     claude-settings.json > "$work/c5"
-  run "$claude" "$work/c5" > "$work/c5.out"
-  check "claude: local SessionStart hook kept" '[[ $(jq -r ".hooks.SessionStart[0].hooks[0].command" "$work/c5.out") == rex ]]'
+  run "$hook_claude" "$work/c5" > "$work/c5.out"
+  check "claude: local SessionStart hook kept" '[[ $(jq -c .hooks.SessionStart "$work/c5.out") == "$(jq -c . <<< "$rex")" ]]'
   check "claude: local PreToolUse kept first, shared added" \
-    '[[ $(jq -c "[.hooks.PreToolUse[].matcher]" "$work/c5.out") == "$(jq -c "[\"Bash\"] + [.hooks.PreToolUse[].matcher]" claude-settings.json)" ]]'
-  jq 'del(.hooks.PreToolUse) | .hooks.SessionStart = [{hooks: [{type: "command", command: "rex"}]}]' \
-    claude-settings.json > "$work/c6"
-  run "$claude" "$work/c6" > "$work/c6.out"
-  check "claude: missing PreToolUse hook is added" \
-    '[[ $(jq -c .hooks.PreToolUse "$work/c6.out") == "$(jq -c .hooks.PreToolUse claude-settings.json)" ]]'
-  run "$claude" "$work/c6.out" > "$work/c6.again"
-  check "claude: merged hooks pass through the next time" 'cmp -s "$work/c6.out" "$work/c6.again"'
+    '[[ $(jq -c "[.hooks.PreToolUse[].matcher]" "$work/c5.out") == "[\"Bash\",\"Edit\"]" ]]'
+  run "$hook_claude" "$work/c5.out" > "$work/c5.again"
+  check "claude: merged hooks pass through the next time" 'cmp -s "$work/c5.out" "$work/c5.again"'
 
-  # Claude: a local hook entry with a shared matcher (the old shared "ask" hook
-  # from #23) is replaced, not kept beside the new one; other local hooks stay.
-  jq '.hooks.PreToolUse = [{matcher: "Bash", hooks: [{type: "command", command: "x"}]},
-        (.hooks.PreToolUse[] | .hooks[0].command = "old ask hook")]
-      | .hooks.SessionStart = [{hooks: [{type: "command", command: "rex"}]}]' \
-    claude-settings.json > "$work/c7"
+  # Claude: a local hook entry with a shared matcher is an older shared version:
+  # replaced, not kept beside the new one.
+  jq '.hooks.PreToolUse[1].hooks[0].command = "old shared"' "$work/c5.out" > "$work/c6"
+  run "$hook_claude" "$work/c6" > "$work/c6.out"
+  check "claude: old shared hook replaced, not duplicated" 'cmp -s "$work/c5.out" "$work/c6.out"'
+
+  # Claude: the retired Pabbit-Support send hook (#27) leaves the local file;
+  # every other local hook and key stays as it was.
+  check "claude: baseline has no Pabbit-Support hook" '! grep -q "Pabbit-Support" claude-settings.json'
+  old_hook='[{"matcher": "^mcp__claude_ai_Pabbit-Support__(approve_draft|set_status)$",
+    "hooks": [{"type": "command", "command": "old", "onFailure": "block"}]}]'
+  jq '.autoMode = {a: 1}' "$work/c5" > "$work/c7.want"
+  jq --argjson old "$old_hook" '.hooks.PreToolUse = $old + .hooks.PreToolUse' "$work/c7.want" > "$work/c7"
   run "$claude" "$work/c7" > "$work/c7.out"
-  check "claude: old shared hook replaced, not duplicated" \
-    '[[ $(jq -c .hooks.PreToolUse "$work/c7.out") == "$(jq -c "[{matcher: \"Bash\", hooks: [{type: \"command\", command: \"x\"}]}] + .hooks.PreToolUse" claude-settings.json)" ]]'
-  check "claude: no old hook left" '! grep -q "old ask hook" "$work/c7.out"'
-  check "claude: SessionStart kept beside replaced hook" '[[ $(jq -r ".hooks.SessionStart[0].hooks[0].command" "$work/c7.out") == rex ]]'
-
-  # Pabbit-Support send hook: only approve_draft and set_status match. Bypass
-  # mode is denied; other modes get no decision (the normal permission flow and
-  # auto mode's checks decide); unreadable input is denied.
-  matcher=$(jq -r '.hooks.PreToolUse[] | select(.matcher | contains("Pabbit-Support")) | .matcher' claude-settings.json)
-  hook=$(jq -r '.hooks.PreToolUse[] | select(.matcher | contains("Pabbit-Support")) | .hooks[0].command' claude-settings.json)
-  for t in approve_draft set_status; do
-    check "send hook: matches $t" 'grep -Eq "$matcher" <<< "mcp__claude_ai_Pabbit-Support__$t"'
-  done
-  for t in mcp__claude_ai_Pabbit-Support__get_ticket mcp__claude_ai_Pabbit-Support__draft_reply \
-    mcp__claude_ai_Pabbit-Support__approve_draft_v2 xmcp__claude_ai_Pabbit-Support__set_status \
-    mcp__claude_ai_Pabbit-Support__list_tickets Bash; do
-    check "send hook: skips $t" '! grep -Eq "$matcher" <<< "$t"'
-  done
-  # decision <stdin text>: the hook's permissionDecision, or "none" for no output.
-  decision() {
-    local out
-    out=$(printf '%s' "$1" | /bin/sh -c "$hook") || return 1
-    if [[ -z $out ]]; then echo none; else jq -r '.hookSpecificOutput | "\(.hookEventName) \(.permissionDecision)"' <<< "$out"; fi
-  }
-  input() { printf '{"tool_name":"mcp__claude_ai_Pabbit-Support__approve_draft","permission_mode":"%s","tool_input":{"body":"x"}}' "$1"; }
-  check "send hook: denies in bypassPermissions mode" '[[ $(decision "$(input bypassPermissions)") == "PreToolUse deny" ]]'
-  check "send hook: bypass reason says to switch to auto" \
-    'input bypassPermissions | /bin/sh -c "$hook" | jq -e ".hookSpecificOutput.permissionDecisionReason | contains(\"auto\")" >/dev/null'
-  for mode in auto default acceptEdits plan dontAsk; do
-    check "send hook: no decision in $mode mode" '[[ $(decision "$(input $mode)") == none ]]'
-  done
-  for bad in '' 'not json' '{"tool_name":"x"}' '{"permission_mode":null}' '[]' '5' \
-    '{"permission_mode":"auto"}{"permission_mode":"auto"}'; do
-    check "send hook: denies input $bad" '[[ $(decision "$bad") == "PreToolUse deny" ]]'
-  done
-  # A jq that prints and then fails gives one deny only.
-  mkdir "$work/badjq"; printf '#!/bin/sh\necho "{\\"partial\\":1}"\nexit 2\n' > "$work/badjq/jq"; chmod +x "$work/badjq/jq"
-  check "send hook: a failing jq gives exactly one deny" \
-    '[[ $(input auto | PATH="$work/badjq:$PATH" /bin/sh -c "$hook" | jq -cs "map(.hookSpecificOutput.permissionDecision)") == "[\"deny\"]" ]]'
-  # Without jq the hook still answers deny.
-  check "send hook: denies when jq is missing" \
-    '[[ $(input auto | PATH=/nonexistent /bin/sh -c "$hook" | /usr/bin/python3 -c "import json,sys; print(json.load(sys.stdin)[\"hookSpecificOutput\"][\"permissionDecision\"])") == deny ]]'
-  check "send hook: a failing or timed-out hook blocks the call" \
-    '[[ $(jq -r ".hooks.PreToolUse[] | select(.matcher | contains(\"Pabbit-Support\")) | .hooks[0].onFailure" claude-settings.json) == block ]]'
+  check "claude: retired hook removed, everything else kept" 'cmp -s "$work/c7.want" "$work/c7.out"'
+  run "$claude" "$work/c7.out" > "$work/c7.again"
+  check "claude: retired hook removal is stable" 'cmp -s "$work/c7.out" "$work/c7.again"'
+  jq --argjson old "$old_hook" --argjson rex "$rex" '.hooks = {SessionStart: $rex, PreToolUse: $old}' \
+    claude-settings.json > "$work/c8"
+  run "$claude" "$work/c8" > "$work/c8.out"
+  check "claude: no empty PreToolUse left behind" \
+    '[[ $(jq -c .hooks "$work/c8.out") == "$(jq -c "{SessionStart: .}" <<< "$rex")" ]]'
 
   # Claude: shared hooks that are not event -> array stop the apply, so a broken
   # baseline can't wipe local hooks.

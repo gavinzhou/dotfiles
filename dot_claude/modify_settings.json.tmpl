@@ -3,7 +3,8 @@
 # Keys not in it stay local: autoMode (names internal repos) and whatever
 # Claude Code adds. permissions.allow, and each hooks event (such as PreToolUse),
 # keep local entries and add missing ones. A local hook entry with the same
-# matcher as a shared one is the older shared version and is replaced.
+# matcher as a shared one is the older shared version and is replaced. The
+# retired Pabbit-Support send hook (#27) is removed from the local file.
 # When the merge changes nothing the file passes through byte for byte, so
 # chezmoi (and dotfiles-sync) see no local edit.
 set -euo pipefail
@@ -29,7 +30,13 @@ merged=$(jq -n --slurpfile cs <(printf '%s' "$cur_json") --slurpfile bs "$base" 
   | def add_missing($local; $shared):
       reduce (($local // []) + ($shared // []))[] as $x
         ([]; if any(.[]; . == $x) then . else . + [$x] end);
-  $cs[0] as $c | $bs[0] as $b
+  def retired: (.matcher? // null) == "^mcp__claude_ai_Pabbit-Support__(approve_draft|set_status)$";
+  def drop_retired:
+      if (.hooks.PreToolUse? | type) == "array" and any(.hooks.PreToolUse[]; retired)
+      then .hooks.PreToolUse |= map(select(retired | not))
+        | if .hooks.PreToolUse == [] then del(.hooks.PreToolUse) else . end
+      else . end;
+  ($cs[0] | drop_retired) as $c | $bs[0] as $b
   | ($c * $b)
   | .permissions.allow = add_missing($c.permissions.allow; $b.permissions.allow)
   | if $b.hooks then
