@@ -32,7 +32,7 @@ merged=$(jq -n --slurpfile cs <(printf '%s' "$cur_json") --slurpfile bs "$base" 
         ([]; if any(.[]; . == $x) then . else . + [$x] end);
   def retired: (.matcher? // null) == "^mcp__claude_ai_Pabbit-Support__(approve_draft|set_status)$";
   def drop_retired:
-      if (.hooks.PreToolUse? | type) == "array" and any(.hooks.PreToolUse[]; retired)
+      if (.hooks.PreToolUse? // null | type) == "array" and any(.hooks.PreToolUse[]; retired)
       then .hooks.PreToolUse |= map(select(retired | not))
         | if .hooks.PreToolUse == [] then del(.hooks.PreToolUse) else . end
       else . end;

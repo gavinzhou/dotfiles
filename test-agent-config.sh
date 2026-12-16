@@ -108,6 +108,11 @@ EOF
   run "$hook_claude" "$work/c5.out" > "$work/c5.again"
   check "claude: merged hooks pass through the next time" 'cmp -s "$work/c5.out" "$work/c5.again"'
 
+  jq 'del(.hooks.PreToolUse)' "$work/c5" > "$work/c5.none"
+  run "$hook_claude" "$work/c5.none" > "$work/c5.none.out"
+  check "claude: missing PreToolUse hook is added" \
+    '[[ $(jq -c .hooks.PreToolUse "$work/c5.none.out") == "$(jq -c .hooks.PreToolUse "$work/hook-base.json")" ]]'
+
   # Claude: a local hook entry with a shared matcher is an older shared version:
   # replaced, not kept beside the new one.
   jq '.hooks.PreToolUse[1].hooks[0].command = "old shared"' "$work/c5.out" > "$work/c6"
@@ -130,6 +135,19 @@ EOF
   run "$claude" "$work/c8" > "$work/c8.out"
   check "claude: no empty PreToolUse left behind" \
     '[[ $(jq -c .hooks "$work/c8.out") == "$(jq -c "{SessionStart: .}" <<< "$rex")" ]]'
+
+  # Claude: without the retired hook, whatever is in local hooks (odd types too)
+  # passes through byte for byte, formatting included.
+  for h in null '"x"' 5 true '[]' '{}' '{"PreToolUse":null}' '{"PreToolUse":{}}' '{"PreToolUse":[]}' \
+    '{"PreToolUse":["x",null,{"hooks":[]},{"matcher":"Bash","hooks":[]}]}'; do
+    { jq --indent 4 --argjson h "$h" '.hooks = $h' claude-settings.json; printf '\n\n'; } > "$work/c9"
+    run "$claude" "$work/c9" > "$work/c9.out"
+    check "claude: local hooks $h pass through" 'cmp -s "$work/c9" "$work/c9.out"'
+  done
+  # Entries without a matcher survive the removal of the retired hook.
+  jq --argjson old "$old_hook" '.hooks = {PreToolUse: (["x", {hooks: []}] + $old)}' claude-settings.json > "$work/c10"
+  run "$claude" "$work/c10" > "$work/c10.out"
+  check "claude: entries without a matcher kept" '[[ $(jq -c .hooks "$work/c10.out") == "{\"PreToolUse\":[\"x\",{\"hooks\":[]}]}" ]]'
 
   # Claude: shared hooks that are not event -> array stop the apply, so a broken
   # baseline can't wipe local hooks.
